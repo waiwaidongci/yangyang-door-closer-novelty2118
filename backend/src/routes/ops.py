@@ -30,6 +30,13 @@ def workflow():
         "observation": contract.Observation.model_json_schema(),
         "parameters": contract.Parameters.model_json_schema(),
         "handoff_rule": decision.RULE,
+        "blind_verification": {
+            "seal": "/api/blind-batches",
+            "open": "/api/blind-trials/runs/{candidate_run_id}/open/{blind_batch_id}",
+            "readback": "/api/blind-trials/{trial_id}/readback",
+            "retry": "/api/blind-trials/{trial_id}/retry",
+            "release_rule": "all confirmed fault closers must be flagged manual_retest",
+        },
     }
 
 

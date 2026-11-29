@@ -3,9 +3,9 @@ import io
 
 from src.database import pool
 from src.domain.contract import PRIMARY_OUTPUT, RESOURCE
-from src.enums import Verdict
+from src.enums import TrialState, Verdict
 from src.errors import Problem
-from src.models import reviews, runs
+from src.models import blind, reviews, runs
 
 
 def publication(run_id):
@@ -14,8 +14,15 @@ def publication(run_id):
         if run is None:
             raise Problem(404, "run_missing", "Run was not found.")
         review = reviews.retrieve(conn, run_id)
+        trial = blind.trial_by_candidate(conn, run_id)
     if review is None or review["verdict"] != Verdict.APPROVE:
         raise Problem(409, "release_not_approved", "Publication requires reviewer approval.")
+    if trial is None or trial["state"] != TrialState.SUCCEEDED:
+        raise Problem(409, "blind_verification_missing",
+                      "Publication requires a successful blind verification for this candidate.")
+    if not trial["report"]["gate"]["release_eligible"]:
+        raise Problem(409, "blind_gate_failed",
+                      "Blind verification did not flag every confirmed fault for manual retest.")
     return {
         "release_id": run_id,
         "resource": RESOURCE,
@@ -24,6 +31,13 @@ def publication(run_id):
         "handoff": run["report"]["handoff"],
         "diagnostics": run["report"]["diagnostics"],
         "artifact": run["report"]["artifact"],
+        "blind_verification": {
+            "trial_id": trial["id"],
+            "blind_checksum": trial["blind_checksum"],
+            "gate": trial["report"]["gate"],
+            "metrics": trial["report"]["metrics"],
+            "confirmed_fault_count": trial["report"]["confirmed_fault_count"],
+        },
         "review": review,
     }
 

@@ -1,7 +1,7 @@
 from src.database import pool
-from src.enums import RunState, Verdict
+from src.enums import RunState, TrialState, Verdict
 from src.errors import Problem
-from src.models import audit, reviews, runs
+from src.models import audit, blind, reviews, runs
 
 
 def read(run_id):
@@ -26,6 +26,14 @@ def decide(run_id, actor_id, data):
             raise Problem(409, "run_not_complete", "Review requires a successful run.")
         if data.verdict == Verdict.APPROVE and not run["report"]["handoff"]["eligible"]:
             raise Problem(409, "gate_not_met", "The reported value did not meet the handoff rule.")
+        if data.verdict == Verdict.APPROVE:
+            trial = blind.trial_by_candidate(conn, run_id)
+            if trial is None or trial["state"] != TrialState.SUCCEEDED:
+                raise Problem(409, "blind_verification_missing",
+                              "Release requires a successful blind verification for this candidate.")
+            if not trial["report"]["gate"]["release_eligible"]:
+                raise Problem(409, "blind_gate_failed",
+                              "Blind verification did not flag every confirmed fault for manual retest.")
         review = reviews.create(conn, run_id, actor_id, data)
         audit.record(conn, actor_id, "review.finalized", run_id, {"verdict": data.verdict.value})
         return review
